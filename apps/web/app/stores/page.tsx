@@ -471,6 +471,28 @@ function StoreCard({
       setBusy("");
     }
   }
+  async function saveSmsSender() {
+    setBusy("sms-sender");
+    try {
+      const res = await fetch(`${API}/stores/${store.id}/credentials`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${getToken()}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ smsSender: smsSender.trim() }),
+      });
+      setMsg(
+        res.ok
+          ? { ok: true, text: "Expéditeur SMS enregistré." }
+          : { ok: false, text: `Erreur ${res.status}` }
+      );
+    } catch (e: any) {
+      setMsg({ ok: false, text: e?.message ?? "Connexion impossible" });
+    } finally {
+      setBusy("");
+    }
+  }
   async function saveCredentials() {
     setBusy("save-creds");
     try {
@@ -634,6 +656,30 @@ function StoreCard({
               Reconnecter
             </Button>
           )}
+        </div>
+      )}      {isCustom && (
+        <div className="rounded-lg border border-border bg-surface p-3">
+          <label className="mb-1 block text-[11px] font-medium text-muted">
+            Expéditeur SMS
+          </label>
+          <div className="flex gap-2">
+            <select
+              value={smsSender}
+              onChange={(e) => setSmsSender(e.target.value)}
+              className="h-8 flex-1 rounded-md border border-border bg-surface px-2 text-xs focus-visible:outline-none"
+            >
+              <option value="">Aucun</option>
+              {smsSenders.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+            <Button size="sm" disabled={busy !== ""} onClick={saveSmsSender}>
+              {busy === "sms-sender" ? "..." : "Enregistrer"}
+            </Button>
+          </div>
+          <p className="mt-1 text-[10px] text-muted">
+            Gérez la liste dans Paramètres → SMS
+          </p>
         </div>
       )}
       {!isCustom && (
