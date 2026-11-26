@@ -282,6 +282,8 @@ function CampaignModal({
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const [error, setError] = useState("");
+
   const selected = segments.find((s) => s.id === segmentId);
   const count = mode === "manual" ? numbers.length : selected?.size ?? 0;
 
@@ -325,8 +327,9 @@ function CampaignModal({
 
   async function save() {
     setLoading(true);
+    setError("");
     try {
-      await fetch(`${API}/marketing/campaigns`, {
+      const res = await fetch(`${API}/marketing/campaigns`, {
         method: "POST",
         headers: { Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -338,8 +341,19 @@ function CampaignModal({
           recipients: mode === "manual" ? numbers : undefined,
         }),
       });
+      if (!res.ok) {
+        const txt = await res.text();
+        setError(
+          res.status === 413
+            ? `Liste trop grande (${numbers.length} numéros). Le serveur refuse la requête.`
+            : `Erreur ${res.status} — ${txt.slice(0, 200)}`
+        );
+        return;
+      }
       onSaved();
       onClose();
+    } catch (e: any) {
+      setError(e?.message ?? "Connexion impossible");
     } finally {
       setLoading(false);
     }
@@ -520,6 +534,9 @@ function CampaignModal({
           </div>
         </div>
 
+        {error && (
+          <p className="px-5 pt-3 text-xs text-status-cancelled">{error}</p>
+        )}
         <div className="flex gap-2 border-t border-border px-5 py-4">
           <Button variant="secondary" className="flex-1" onClick={onClose}>Annuler</Button>
           <Button className="flex-1" disabled={loading || !canSave} onClick={save}>
