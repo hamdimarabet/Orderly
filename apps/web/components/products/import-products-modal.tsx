@@ -151,6 +151,7 @@ export function ImportProductsModal({
           price: v.price,
           cost: v.cost,
           alertOn: v.alertOn,
+          image: (v as any).image ?? p.image,
         });
       return next;
     });
@@ -168,6 +169,7 @@ export function ImportProductsModal({
             price: v.price,
             cost: v.cost,
             alertOn: v.alertOn,
+            image: (v as any).image ?? p.image,
           })
         );
       } else {
@@ -178,6 +180,7 @@ export function ImportProductsModal({
           price: p.price,
           cost: p.cost,
           alertOn: 5,
+          image: p.image,
         });
       }
     });
