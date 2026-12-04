@@ -395,6 +395,7 @@ export class ShopifyService {
     clientId?: string;
     clientSecret?: string;
     shopDomain?: string;
+    accessToken?: string;
     detectOfferFromCustomerName?: boolean;
     smsSender?: string;
   }) {
@@ -410,6 +411,12 @@ export class ShopifyService {
           ...(data.clientSecret && { shopifyClientSecret: data.clientSecret }),
           ...(data.shopDomain && { shopDomain: data.shopDomain }),
           ...(data.smsSender !== undefined && { smsSender: data.smsSender }),
+          // Jeton d'une app custom creee dans l'admin de la boutique :
+          // connecte le magasin sans passer par OAuth.
+          ...(data.accessToken && {
+            accessToken: data.accessToken,
+            connectedAt: new Date().toISOString(),
+          }),
         },
       },
     });

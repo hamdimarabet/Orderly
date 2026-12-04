@@ -398,6 +398,7 @@ function StoreCard({
   const [showEditCreds, setShowEditCreds] = useState(false);
   const [editClientId, setEditClientId] = useState("");
   const [editSecret, setEditSecret] = useState("");
+  const [editToken, setEditToken] = useState("");
   const [showEditSecret, setShowEditSecret] = useState(false);
   const [detectOffer, setDetectOffer] = useState(
     (store as any).credentials?.detectOfferFromCustomerName === true
@@ -504,8 +505,10 @@ function StoreCard({
           detectOfferFromCustomerName: detectOffer,
           smsSender: smsSender.trim(),
         };
-      if (editClientId.trim()) body.clientId = editClientId.trim();
-      if (editSecret.trim()) body.clientSecret = editSecret.trim();
+        if (editClientId.trim()) body.clientId = editClientId.trim();
+        if (editSecret.trim()) body.clientSecret = editSecret.trim();
+        if (editToken.trim()) body.accessToken = editToken.trim();
+        if (shopDomain.trim()) body.shopDomain = shopDomain.trim();
 
       await fetch(`${API}/${endpoint}`, {
         method: "PATCH",
@@ -520,6 +523,7 @@ function StoreCard({
       setShowEditCreds(false);
       setEditClientId("");
       setEditSecret("");
+      setEditToken("");
       onRefresh();
     } finally {
       setBusy("");
@@ -718,9 +722,35 @@ function StoreCard({
                 onClick={() => setShowEditSecret((v) => !v)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-muted"
               >
-                {showEditSecret ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                               {showEditSecret ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
               </button>
             </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-muted">
+              Domaine de la boutique
+            </label>
+            <Input
+              value={shopDomain}
+              onChange={(e) => setShopDomain(e.target.value)}
+              placeholder="maboutique.myshopify.com"
+              className="h-8 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-muted">
+              Jeton d'accès Admin API
+            </label>
+            <Input
+              value={editToken}
+              onChange={(e) => setEditToken(e.target.value)}
+              placeholder="shpat_..."
+              className="h-8 text-xs"
+            />
+            <p className="mt-1 text-[10px] text-muted">
+              Shopify → Paramètres → Applications → Développer des applications.
+              Connecte le magasin sans passer par OAuth.
+            </p>
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-medium text-muted">
