@@ -66,13 +66,15 @@ export type FulfillmentStatus =
     ARCHIVE: "Archivé",
   };
 
-export interface CallAttempt {
-  id: string;
-  date: string;
-  phone: string;
-  result: "ANSWERED_CONFIRMED" | "ANSWERED_REFUSED" | "NO_ANSWER" | "BUSY" | "WRONG_NUMBER";
-  note: string | null;
-}
+  export interface CallAttempt {
+    id: string;
+    date: string;
+    phone: string;
+    result: "ANSWERED_CONFIRMED" | "ANSWERED_REFUSED" | "NO_ANSWER" | "BUSY" | "WRONG_NUMBER";
+    note: string | null;
+    reason?: string | null;
+    reasonNote?: string | null;
+  }
 
 export interface OrderLineItem {
   id: string;

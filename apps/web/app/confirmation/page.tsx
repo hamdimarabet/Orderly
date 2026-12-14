@@ -986,6 +986,10 @@ function OrderModal({
         phone: callPhone,
         result: result as CallAttempt["result"],
         note: callNote || null,
+        // La raison choisie reste attachee a CETTE tentative,
+        // pour qu'on la relise au prochain appel.
+        reason: cancelReason || null,
+        reasonNote: cancelNote || null,
       };
       const updatedAttempts = [...attempts, newAttempt];
 
@@ -1416,6 +1420,12 @@ function OrderModal({
                             {RESULT_LABELS[a.result] ?? a.result}
                           </span>
                         </div>
+                        {a.reason && (
+                          <p className="text-[11px] font-medium text-status-cancelled mt-0.5">
+                            Raison : {a.reason}
+                            {a.reasonNote ? ` — ${a.reasonNote}` : ""}
+                          </p>
+                        )}
                         <p className="text-[11px] text-muted-light mt-0.5">
                           {new Date(a.date).toLocaleString("fr-FR")}
                           {a.note && <> — <MentionText text={a.note} /></>}
