@@ -87,6 +87,58 @@ const TEMPLATES = [
       { id: "e2", source: "d1", target: "s1" },
     ],
   },
+  {
+    name: "Commande confirmée",
+    description: "SMS au client dès que la commande part en préparation",
+    triggerType: "order_status_changed",
+    triggerConfig: { statuses: ["A_PREPARER", "CONFIRME"] },
+    nodes: [
+      { id: "t1", type: "trigger", data: { label: "Commande confirmée" }, position: { x: 100, y: 100 } },
+      { id: "s1", type: "sms", data: { message: "Bonjour {{customerName}}, votre commande {{orderNumber}} est confirmée. Merci de votre confiance !" }, position: { x: 100, y: 220 } },
+    ],
+    edges: [{ id: "e1", source: "t1", target: "s1" }],
+  },
+  {
+    name: "Colis en route",
+    description: "Prévient le client le jour de la livraison",
+    triggerType: "order_status_changed",
+    triggerConfig: { statuses: ["EN_COURS_DE_LIVRAISON"] },
+    nodes: [
+      { id: "t1", type: "trigger", data: { label: "En cours de livraison" }, position: { x: 100, y: 100 } },
+      { id: "s1", type: "sms", data: { message: "Bonjour {{customerName}}, votre colis {{orderNumber}} est en route. Le livreur vous appellera aujourd'hui." }, position: { x: 100, y: 220 } },
+    ],
+    edges: [{ id: "e1", source: "t1", target: "s1" }],
+  },
+  {
+    name: "Panier abandonné",
+    description: "1h après l'abandon, relance le client par SMS",
+    triggerType: "order_status_changed",
+    triggerConfig: { statuses: ["PANIER_ABANDONNE"] },
+    nodes: [
+      { id: "t1", type: "trigger", data: { label: "Panier abandonné" }, position: { x: 100, y: 100 } },
+      { id: "d1", type: "delay", data: { value: 1, unit: "hours" }, position: { x: 100, y: 220 } },
+      { id: "s1", type: "sms", data: { message: "Bonjour {{customerName}}, votre panier vous attend. Finalisez votre commande, nous gardons vos articles !" }, position: { x: 100, y: 340 } },
+    ],
+    edges: [
+      { id: "e1", source: "t1", target: "d1" },
+      { id: "e2", source: "d1", target: "s1" },
+    ],
+  },
+  {
+    name: "Colis retourné",
+    description: "Alerte l'équipe et marque la commande dès qu'un retour arrive",
+    triggerType: "order_status_changed",
+    triggerConfig: { statuses: ["RETOUR", "RETOUR_DEPOT"] },
+    nodes: [
+      { id: "t1", type: "trigger", data: { label: "Retour transporteur" }, position: { x: 100, y: 100 } },
+      { id: "n1", type: "notify", data: { title: "Colis retourné", message: "{{orderNumber}} — {{customerName}} ({{customerPhone}}), {{total}} TND" }, position: { x: 100, y: 220 } },
+      { id: "g1", type: "tag", data: { tag: "Retour" }, position: { x: 100, y: 340 } },
+    ],
+    edges: [
+      { id: "e1", source: "t1", target: "n1" },
+      { id: "e2", source: "n1", target: "g1" },
+    ],
+  },
 ];
 
 function FlowsContent() {
