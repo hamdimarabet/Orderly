@@ -153,7 +153,8 @@ function FlowsContent() {
   const [view, setView] = useState<"grid" | "list">("grid");
 
   const accessibleStores = stores.filter((s) => canAccessStore(s.id));
-
+  // Un seul magasin sélectionné = le flow lui appartient. Sinon il vaut pour tous.
+  const scopedStoreId = selectedStoreIds.length === 1 ? selectedStoreIds[0] : undefined;
   useEffect(() => {
     if (stores.length > 0 && selectedStoreIds.length === 0) {
       setSelectedStoreIds(stores.map((s) => s.id));
@@ -208,6 +209,7 @@ function FlowsContent() {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
+        storeId: scopedStoreId,
         name: tpl.name,
         description: tpl.description,
         triggerType: tpl.triggerType,
@@ -228,6 +230,7 @@ function FlowsContent() {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
+        storeId: scopedStoreId,
         name: "Nouveau flow",
         triggerType: "order_status_changed",
         triggerConfig: {},
