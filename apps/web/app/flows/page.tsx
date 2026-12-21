@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import {
   Plus, X, Zap, Clock, GitBranch, MessageSquare, Tag as TagIcon,
   Star, Bell, Trash2, Play, Pause, Settings2, ChevronRight,
-  Package, TrendingUp, Users,
+  Package, TrendingUp, Users, Search, LayoutGrid, List,
 } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api";
@@ -97,6 +97,8 @@ function FlowsContent() {
   const [loading, setLoading] = useState(true);
   const [showTemplates, setShowTemplates] = useState(false);
   const [editFlow, setEditFlow] = useState<any>(null);
+  const [query, setQuery] = useState("");
+  const [view, setView] = useState<"grid" | "list">("grid");
 
   const accessibleStores = stores.filter((s) => canAccessStore(s.id));
 
@@ -189,6 +191,32 @@ function FlowsContent() {
     setEditFlow(flow);
   }
 
+  // Un flow sans storeId vaut pour tous les magasins.
+  const visible = flows.filter((f) => {
+    const inScope =
+      !f.storeId ||
+      selectedStoreIds.length === 0 ||
+      selectedStoreIds.includes(f.storeId);
+    const text = `${f.name} ${f.description ?? ""}`.toLowerCase();
+    return inScope && (!query.trim() || text.includes(query.trim().toLowerCase()));
+  });
+
+  const activeCount = visible.filter((f) => f.isActive).length;
+  const runCount = visible.reduce((s, f) => s + (f._count?.runs ?? 0), 0);
+  const stepCount = visible.reduce(
+    (s, f) => s + Math.max((f.nodes?.length ?? 1) - 1, 0),
+    0,
+  );
+
+  const stats = [
+    { label: "Actifs", value: activeCount, hint: `sur ${visible.length}` },
+    { label: "En pause", value: visible.length - activeCount, hint: "non déclenchés" },
+    { label: "Exécutions", value: runCount, hint: "depuis la création" },
+    { label: "Étapes", value: stepCount, hint: "configurées" },
+  ];
+
+  const allSelected = selectedStoreIds.length === stores.length;
+
   return (
     <div className="flex h-screen bg-background">
       <Sidebar
@@ -201,7 +229,9 @@ function FlowsContent() {
         <header className="flex min-h-14 w-full max-w-full shrink-0 flex-wrap items-center justify-between gap-2 overflow-hidden border-b border-border bg-surface px-3 py-2 md:h-14 md:flex-nowrap md:px-5 md:py-0">
           <div>
             <h1 className="text-base font-semibold">Automatisations</h1>
-            <p className="text-xs text-muted">Flows marketing déclenchés automatiquement</p>
+            <p className="text-xs text-muted">
+              Messages et actions déclenchés par vos commandes
+            </p>
           </div>
           <Button size="sm" onClick={() => setShowTemplates(true)}>
             <Plus className="h-3.5 w-3.5" />
@@ -209,109 +239,213 @@ function FlowsContent() {
           </Button>
         </header>
 
-        <div className="flex-1 p-3 md:overflow-y-auto md:p-5">
+        <div className="flex-1 space-y-4 p-3 md:overflow-y-auto md:p-5">
+          {/* Portée : quels magasins on regarde */}
+          {accessibleStores.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                onClick={() => setSelectedStoreIds(stores.map((s) => s.id))}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  allSelected
+                    ? "border-primary bg-primary text-white"
+                    : "border-border bg-surface text-muted hover:bg-surface-sunken",
+                )}
+              >
+                Tous les magasins
+              </button>
+              {accessibleStores.map((s) => {
+                const only = selectedStoreIds.length === 1 && selectedStoreIds[0] === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    onClick={() => setSelectedStoreIds([s.id])}
+                    className={cn(
+                      "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                      only
+                        ? "border-primary bg-primary text-white"
+                        : "border-border bg-surface text-muted hover:bg-surface-sunken",
+                    )}
+                  >
+                    {s.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Où en sont les automatisations */}
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {stats.map((s) => (
+              <div key={s.label} className="rounded-xl border border-border bg-surface px-4 py-3">
+                <p className="text-2xl font-semibold tabular-nums">{s.value}</p>
+                <p className="text-xs font-medium">{s.label}</p>
+                <p className="text-[11px] text-muted">{s.hint}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Recherche et affichage */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative min-w-0 flex-1 sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Rechercher une automatisation"
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+            <div className="flex items-center gap-1 rounded-lg border border-border bg-surface p-0.5">
+              {([
+                ["grid", LayoutGrid, "Grille"],
+                ["list", List, "Liste"],
+              ] as const).map(([key, Icon, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setView(key)}
+                  aria-label={label}
+                  aria-pressed={view === key}
+                  className={cn(
+                    "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                    view === key
+                      ? "bg-surface-sunken text-foreground"
+                      : "text-muted hover:text-foreground",
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {loading ? (
             <p className="py-16 text-center text-sm text-muted">Chargement...</p>
-          ) : flows.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-24">
+          ) : visible.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-20">
               <Zap className="h-8 w-8 text-muted-light" />
-              <p className="mt-2 text-sm font-medium">Aucune automatisation</p>
-              <p className="mt-1 text-center text-xs text-muted max-w-sm">
-                Créez un flow pour envoyer des messages automatiques, demander des avis
-                ou relancer vos clients.
+              <p className="mt-2 text-sm font-medium">
+                {flows.length === 0 ? "Aucune automatisation" : "Aucun résultat"}
               </p>
-              <Button size="sm" className="mt-4" onClick={() => setShowTemplates(true)}>
-                <Plus className="h-3.5 w-3.5" />
-                Créer un flow
-              </Button>
+              <p className="mt-1 max-w-sm text-center text-xs text-muted">
+                {flows.length === 0
+                  ? "Créez un flow pour confirmer une commande, relancer un panier ou demander un avis, sans y penser."
+                  : "Changez de magasin ou effacez la recherche."}
+              </p>
+              {flows.length === 0 && (
+                <Button size="sm" className="mt-4" onClick={() => setShowTemplates(true)}>
+                  <Plus className="h-3.5 w-3.5" />
+                  Créer un flow
+                </Button>
+              )}
             </div>
           ) : (
-            <div className="space-y-3">
-              {flows.map((f) => {
+            <div
+              className={cn(
+                view === "grid"
+                  ? "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+                  : "space-y-3",
+              )}
+            >
+              {visible.map((f) => {
                 const trigger = TRIGGERS.find((t) => t.key === f.triggerType);
                 const TriggerIcon = trigger?.icon ?? Zap;
-                const nodeCount = (f.nodes?.length ?? 1) - 1;
+                const nodeCount = Math.max((f.nodes?.length ?? 1) - 1, 0);
+                const runs = f._count?.runs ?? 0;
+                const store = stores.find((s) => s.id === f.storeId);
 
                 return (
                   <div
                     key={f.id}
                     className={cn(
-                      "rounded-xl border bg-surface p-4 transition-colors",
-                      f.isActive ? "border-primary/30" : "border-border opacity-70"
+                      "flex flex-col rounded-xl border bg-surface p-4",
+                      f.isActive ? "border-border" : "border-dashed border-border",
                     )}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-start gap-3">
-                        <div className={cn(
-                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
-                          trigger?.color ?? "bg-surface-sunken"
-                        )}>
+                        <div
+                          className={cn(
+                            "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
+                            trigger?.color ?? "bg-surface-sunken",
+                          )}
+                        >
                           <TriggerIcon className="h-5 w-5" />
                         </div>
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold">{f.name}</p>
-                          <p className="truncate text-xs text-muted">
+                          <p className="line-clamp-2 text-xs text-muted">
                             {f.description || trigger?.label}
                           </p>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                            <span className="rounded bg-surface-sunken px-2 py-0.5">
-                              {nodeCount} étape{nodeCount > 1 ? "s" : ""}
-                            </span>
-                            <span className="rounded bg-surface-sunken px-2 py-0.5">
-                              {f._count?.runs ?? 0} exécution{(f._count?.runs ?? 0) > 1 ? "s" : ""}
-                            </span>
-                          </div>
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          onClick={() => toggleFlow(f)}
-                          className={cn(
-                            "flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium",
-                            f.isActive
-                              ? "bg-emerald-100 text-emerald-700"
-                              : "bg-slate-100 text-slate-600"
-                          )}
-                        >
-                          {f.isActive ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-                          {f.isActive ? "Actif" : "Inactif"}
-                        </button>
-                        <button
-                          onClick={() => setEditFlow(f)}
-                          className="rounded-md p-1.5 text-muted hover:bg-surface-sunken"
-                        >
-                          <Settings2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          onClick={() => removeFlow(f.id)}
-                          className="rounded-md p-1.5 text-muted hover:bg-status-cancelled-bg hover:text-status-cancelled"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                      <button
+                        onClick={() => toggleFlow(f)}
+                        className={cn(
+                          "flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium",
+                          f.isActive
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-surface-sunken text-muted",
+                        )}
+                      >
+                        {f.isActive ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                        {f.isActive ? "Actif" : "En pause"}
+                      </button>
                     </div>
 
-                    {/* Node preview */}
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border pt-3">
+                    {/* La chaîne d'étapes : c'est elle qu'on vient lire */}
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-lg bg-surface-sunken/60 p-2">
                       {(f.nodes ?? []).map((n: any, i: number) => {
-                        const meta = n.type === "trigger"
-                          ? { label: n.data?.label ?? "Déclencheur", icon: TriggerIcon, color: trigger?.color }
-                          : NODE_TYPES.find((t) => t.key === n.type);
+                        const meta =
+                          n.type === "trigger"
+                            ? { label: n.data?.label ?? "Déclencheur", icon: TriggerIcon, color: trigger?.color }
+                            : NODE_TYPES.find((t) => t.key === n.type);
                         const Icon = meta?.icon ?? Zap;
                         return (
                           <div key={n.id} className="flex items-center gap-1.5">
                             {i > 0 && <ChevronRight className="h-3 w-3 text-muted-light" />}
-                            <span className={cn(
-                              "flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium",
-                              meta?.color ?? "bg-surface-sunken text-muted"
-                            )}>
+                            <span
+                              className={cn(
+                                "flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium",
+                                meta?.color ?? "bg-surface text-muted",
+                              )}
+                            >
                               <Icon className="h-3 w-3" />
                               {meta?.label ?? n.type}
                             </span>
                           </div>
                         );
                       })}
+                      {nodeCount === 0 && (
+                        <span className="px-1 text-[11px] text-muted">
+                          Aucune étape — ce flow ne fait rien
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2.5 text-[11px] text-muted">
+                      <span className="truncate">
+                        {nodeCount} étape{nodeCount > 1 ? "s" : ""} · {runs} exécution{runs > 1 ? "s" : ""}
+                        {store ? ` · ${store.name}` : " · tous magasins"}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <button
+                          onClick={() => setEditFlow(f)}
+                          aria-label="Modifier"
+                          className="rounded-md p-1.5 text-muted hover:bg-surface-sunken hover:text-foreground"
+                        >
+                          <Settings2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => removeFlow(f.id)}
+                          aria-label="Supprimer"
+                          className="rounded-md p-1.5 text-muted hover:bg-status-cancelled-bg hover:text-status-cancelled"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
                     </div>
                   </div>
                 );
@@ -339,7 +473,6 @@ function FlowsContent() {
     </div>
   );
 }
-
 function TemplatesModal({
   onClose,
   onPick,
