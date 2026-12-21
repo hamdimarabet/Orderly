@@ -378,7 +378,12 @@ export class FlowsService {
           },
         });
         const link = `${process.env.FRONTEND_URL}/avis/${token}`;
-        this.logger.log(`[review] link for ${context.customerPhone}: ${link}`);
+        // Le lien doit rester lisible par les noeuds suivants : {{reviewLink}}
+        context.reviewLink = link;
+        await this.prisma.flowRun.update({
+          where: { id: runId },
+          data: { context },
+        });
         break;
       }
 
@@ -437,5 +442,106 @@ export class FlowsService {
         message,
       },
     });
+  }
+    // ---------- FLOWS PAR DEFAUT ----------
+
+  /**
+   * Cree les automatisations de base, INACTIVES : l'equipe relit les textes
+   * puis les active. Relancer ne cree pas de doublon.
+   */
+  async seedDefaultFlows(storeId?: string) {
+    const at = (i: number) => ({ x: i * 260 + 40, y: 120 });
+
+    const templates = [
+      {
+        name: 'Commande confirmée',
+        description: 'SMS au client dès que la commande part en préparation.',
+        triggerType: 'order_status_changed',
+        triggerConfig: { statuses: ['A_PREPARER', 'CONFIRME'] },
+        nodes: [
+          { id: 't', type: 'trigger', data: { label: 'Commande confirmée' }, position: at(0) },
+          { id: 'a', type: 'sms', data: { message: 'Bonjour {{customerName}}, votre commande {{orderNumber}} est confirmée. Merci de votre confiance !' }, position: at(1) },
+        ],
+        edges: [{ id: 'e1', source: 't', target: 'a' }],
+      },
+      {
+        name: 'Colis en route',
+        description: 'Prévient le client le jour de la livraison.',
+        triggerType: 'order_status_changed',
+        triggerConfig: { statuses: ['EN_COURS_DE_LIVRAISON'] },
+        nodes: [
+          { id: 't', type: 'trigger', data: { label: 'En cours de livraison' }, position: at(0) },
+          { id: 'a', type: 'sms', data: { message: 'Bonjour {{customerName}}, votre colis {{orderNumber}} est en route. Le livreur vous appellera aujourd\'hui.' }, position: at(1) },
+        ],
+        edges: [{ id: 'e1', source: 't', target: 'a' }],
+      },
+      {
+        name: 'Demande d\'avis après livraison',
+        description: '2h après la livraison, génère un lien d\'avis et l\'envoie par SMS.',
+        triggerType: 'order_status_changed',
+        triggerConfig: { statuses: ['LIVRE', 'PAYE'] },
+        nodes: [
+          { id: 't', type: 'trigger', data: { label: 'Commande livrée' }, position: at(0) },
+          { id: 'd', type: 'delay', data: { value: 2, unit: 'hours' }, position: at(1) },
+          { id: 'r', type: 'review', data: {}, position: at(2) },
+          { id: 'a', type: 'sms', data: { message: 'Bonjour {{customerName}}, votre commande {{orderNumber}} est arrivée. Donnez votre avis ici : {{reviewLink}}' }, position: at(3) },
+        ],
+        edges: [
+          { id: 'e1', source: 't', target: 'd' },
+          { id: 'e2', source: 'd', target: 'r' },
+          { id: 'e3', source: 'r', target: 'a' },
+        ],
+      },
+      {
+        name: 'Panier abandonné',
+        description: '1h après l\'abandon, relance le client par SMS.',
+        triggerType: 'order_status_changed',
+        triggerConfig: { statuses: ['PANIER_ABANDONNE'] },
+        nodes: [
+          { id: 't', type: 'trigger', data: { label: 'Panier abandonné' }, position: at(0) },
+          { id: 'd', type: 'delay', data: { value: 1, unit: 'hours' }, position: at(1) },
+          { id: 'a', type: 'sms', data: { message: 'Bonjour {{customerName}}, votre panier vous attend. Finalisez votre commande, nous gardons vos articles !' }, position: at(2) },
+        ],
+        edges: [
+          { id: 'e1', source: 't', target: 'd' },
+          { id: 'e2', source: 'd', target: 'a' },
+        ],
+      },
+      {
+        name: 'Alerte avis négatif',
+        description: 'Notifie l\'équipe dès qu\'un client met 2/5 ou moins.',
+        triggerType: 'review_received',
+        triggerConfig: { maxRating: 2 },
+        nodes: [
+          { id: 't', type: 'trigger', data: { label: 'Avis reçu' }, position: at(0) },
+          { id: 'n', type: 'notify', data: { title: 'Avis négatif', message: 'Note {{rating}}/5 — {{customerName}} ({{customerPhone}})' }, position: at(1) },
+        ],
+        edges: [{ id: 'e1', source: 't', target: 'n' }],
+      },
+    ];
+
+    let created = 0;
+    for (const t of templates) {
+      const exists = await this.prisma.flow.findFirst({
+        where: { name: t.name, storeId: storeId ?? null },
+      });
+      if (exists) continue;
+
+      await this.prisma.flow.create({
+        data: {
+          storeId: storeId ?? null,
+          name: t.name,
+          description: t.description,
+          isActive: false,
+          triggerType: t.triggerType,
+          triggerConfig: t.triggerConfig as any,
+          nodes: t.nodes as any,
+          edges: t.edges as any,
+        },
+      });
+      created++;
+    }
+
+    return { ok: true, created, skipped: templates.length - created };
   }
 }

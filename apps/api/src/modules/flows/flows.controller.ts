@@ -50,4 +50,8 @@ import {
     resume() {
       return this.flows.resumeDueRuns();
     }
+    @Post('seed-defaults')
+    seedDefaults(@Body() body: { storeId?: string }) {
+      return this.flows.seedDefaultFlows(body?.storeId);
+    }
   }
