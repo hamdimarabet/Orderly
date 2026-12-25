@@ -7,6 +7,7 @@ import { useStores } from "@/lib/stores-context";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ProductPicker, useStoreProducts } from "@/components/orders/product-picker";
 import { cn } from "@/lib/utils";
 import {
   PeriodFilter,
@@ -16,7 +17,7 @@ import {
 } from "@/components/stats/period-filter";
 import {
   Search, ChevronLeft, ChevronRight, Phone, ShoppingCart,
-  Archive, CheckCircle2, XCircle, MapPin, Package,
+  Archive, CheckCircle2, XCircle, MapPin, Package,Plus,Trash2,
   PhoneOff, Clock, Ban,
 } from "lucide-react";
 import { Order } from "@/types/order";
@@ -327,7 +328,13 @@ const CALL_RESULTS = [
   { key: "WRONG_NUMBER",       label: "Mauvais numéro", hint: "Numéro incorrect",           icon: Ban,          tone: "text-muted border-border" },
 ] as const;
 
-const DELIVERY_COMPANIES = ["Cosmos", "Aramex", "Tunisie Express", "Autre"];
+type Line = {
+  title: string;
+  sku: string | null;
+  quantity: number;
+  price: number;
+  productId?: string | null;
+};
 
 function CallModal({
   order,
@@ -339,28 +346,34 @@ function CallModal({
   onDone: () => void;
 }) {
   const attempts: any[] = ((order as any).callAttempts ?? []) as any[];
-  const addr = (order.shippingAddress ?? {}) as any;
   const phones = [order.customerPhone, (order as any).customerPhone2].filter(Boolean) as string[];
 
   const [phone, setPhone] = useState(phones[0] ?? "");
   const [result, setResult] = useState<string>("");
   const [note, setNote] = useState("");
   const [reason, setReason] = useState("");
-
-  const [name, setName] = useState(order.customerName ?? "");
-  const [city, setCity] = useState(addr.city ?? "");
-  const [address, setAddress] = useState(addr.address1 ?? "");
-  const [total, setTotal] = useState(String(Number(order.total ?? 0)));
-  const [company, setCompany] = useState("");
-
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const { products: storeProducts, loading: loadingProducts } = useStoreProducts(order.storeId);
+  const [lines, setLines] = useState<Line[]>(
+    (order.lineItems ?? []).map((li: any) => ({
+      title: li.title,
+      sku: li.sku ?? null,
+      quantity: Number(li.quantity) || 1,
+      price: Number(li.price) || 0,
+      productId: li.productId ?? null,
+    })),
+  );
+
   const confirmed = result === "ANSWERED_CONFIRMED";
-  const missing = confirmed && (!company || !city.trim() || !address.trim());
+
+  function patchLine(i: number, patch: Partial<Line>) {
+    setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+  }
 
   async function save() {
-    if (!result || missing) return;
+    if (!result) return;
     setSaving(true);
     setError("");
     try {
@@ -374,9 +387,10 @@ function CallModal({
         reasonNote: null,
       };
 
-      // Confirmé : tout est saisi ici, la commande part directement en Préparation.
-      // Sinon elle reste un panier abandonné, avec la tentative gardée.
-      const status = confirmed ? "A_PREPARER" : "PANIER_ABANDONNE";
+      // Confirmé : la commande part en Confirmation, déjà appelée.
+      // L'agent y finit avec le vrai éditeur (produits, offres, livraison).
+      // Tout le reste : elle reste un panier abandonné.
+      const status = confirmed ? "CONFIRMATION_EN_COURS" : "PANIER_ABANDONNE";
 
       const res = await fetch(`${API}/orders/${order.id}/log-call`, {
         method: "POST",
@@ -390,13 +404,12 @@ function CallModal({
           reason: reason.trim() || undefined,
           note: note.trim() || undefined,
           ...(confirmed && {
-            deliveryCompany: company,
             orderUpdates: {
               tags: Array.from(new Set([...((order as any).tags ?? []), "Panier abandonné"])),
-              customerName: name.trim(),
               customerPhone: phone.trim(),
-              shippingAddress: { ...addr, city: city.trim(), address1: address.trim() },
-              total: Number(total) || Number(order.total),
+              // Ce que le client a dicte. Les prix, offres et livraison
+              // sont recalcules par la page Confirmation.
+              lineItems: lines,
             },
           }),
         }),
@@ -433,6 +446,12 @@ function CallModal({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {!confirmed && (order.lineItems ?? []).length > 0 && (
+            <div className="rounded-lg bg-surface-sunken px-3 py-2 text-xs text-muted">
+              {(order.lineItems ?? []).map((li: any) => `${li.title} × ${li.quantity}`).join(", ")}
+            </div>
+          )}
+
           {attempts.length > 0 && (
             <div>
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
@@ -519,56 +538,56 @@ function CallModal({
           </div>
 
           {confirmed && (
-            <div className="space-y-2.5 rounded-lg border border-status-delivered/40 bg-status-delivered-bg/40 p-3">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-status-delivered">
-                Informations de livraison
-              </p>
-
-              <div>
-                <label className="mb-1 block text-[11px] text-muted">Nom du client</label>
-                <Input value={name} onChange={(e) => setName(e.target.value)} className="h-9 text-sm" />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="mb-1 block text-[11px] text-muted">Ville</label>
-                  <Input value={city} onChange={(e) => setCity(e.target.value)} className="h-9 text-sm" />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] text-muted">Total</label>
-                  <Input
-                    value={total}
-                    onChange={(e) => setTotal(e.target.value)}
-                    inputMode="decimal"
-                    className="h-9 font-mono text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] text-muted">Adresse</label>
-                <Input value={address} onChange={(e) => setAddress(e.target.value)} className="h-9 text-sm" />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] text-muted">Société de livraison</label>
-                <select
-                  value={company}
-                  onChange={(e) => setCompany(e.target.value)}
-                  className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm focus-visible:outline-none"
-                >
-                  <option value="">Choisir…</option>
-                  {DELIVERY_COMPANIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-
-              {missing && (
-                <p className="text-[11px] text-status-cancelled">
-                  Ville, adresse et société de livraison sont nécessaires pour créer le colis.
+            <div className="space-y-2 rounded-lg border border-status-delivered/40 bg-status-delivered-bg/40 p-3">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-status-delivered">
+                  Ce que le client commande
                 </p>
-              )}
+                <button
+                  onClick={() =>
+                    setLines((p) => [...p, { title: "", sku: null, quantity: 1, price: 0, productId: null }])
+                  }
+                  className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  <Plus className="h-3 w-3" /> Ajouter
+                </button>
+              </div>
+
+              {lines.map((l, i) => (
+                <div key={i} className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <ProductPicker
+                      value={l.title}
+                      productId={l.productId}
+                      products={storeProducts}
+                      loading={loadingProducts}
+                      onSelect={(prod, raw) =>
+                        patchLine(i, prod
+                          ? { title: prod.name, sku: prod.sku, price: prod.price, productId: prod.id }
+                          : { title: raw, sku: null, productId: null })
+                      }
+                      className="w-full"
+                    />
+                  </div>
+                  <Input
+                    value={String(l.quantity)}
+                    onChange={(e) => patchLine(i, { quantity: Math.max(1, Number(e.target.value) || 1) })}
+                    inputMode="numeric"
+                    className="h-9 w-12 text-center text-sm"
+                  />
+                  <button
+                    onClick={() => setLines((p) => p.filter((_, idx) => idx !== i))}
+                    className="rounded-md p-1.5 text-muted hover:bg-status-cancelled-bg hover:text-status-cancelled"
+                    aria-label="Retirer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+
+              <p className="text-[11px] text-muted">
+                Les prix, offres et frais de livraison sont calculés en Confirmation.
+              </p>
             </div>
           )}
 
@@ -599,9 +618,10 @@ function CallModal({
             />
           </div>
 
-          {confirmed && !missing && (
+          {confirmed && (
             <p className="rounded-lg bg-status-delivered-bg px-3 py-2 text-xs text-status-delivered">
-              La commande part directement en Préparation. Aucun rappel, aucune ressaisie.
+              La commande part en Confirmation, déjà appelée. L'agent y finit les produits,
+              les prix et la livraison — le client ne sera pas rappelé.
             </p>
           )}
         </div>
@@ -612,8 +632,8 @@ function CallModal({
           <Button variant="secondary" className="flex-1" onClick={onClose}>
             Fermer
           </Button>
-          <Button className="flex-1" disabled={!result || missing || saving} onClick={save}>
-            {saving ? "Enregistrement..." : confirmed ? "Confirmer la commande" : "Enregistrer la tentative"}
+          <Button className="flex-1" disabled={!result || saving} onClick={save}>
+            {saving ? "Enregistrement..." : "Enregistrer la tentative"}
           </Button>
         </div>
       </div>
