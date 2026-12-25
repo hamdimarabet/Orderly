@@ -199,13 +199,7 @@ function AbandonsContent() {
                         >
                           <Phone className="h-3.5 w-3.5" /> Appeler
                         </button>
-                        <button
-                          onClick={() => changeStatus(o.id, "NOUVEAU")}
-                          disabled={busy === o.id}
-                          className="min-h-10 rounded-full border border-status-delivered px-3 text-xs font-semibold text-status-delivered"
-                        >
-                          Récupéré
-                        </button>
+                     
                       </div>
                     </div>
                   );
@@ -259,16 +253,7 @@ function AbandonsContent() {
                               <Phone className="h-3.5 w-3.5" />
                               Appeler
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              disabled={busy === o.id}
-                              onClick={() => changeStatus(o.id, "NOUVEAU")}
-                              title="Le client confirme : la commande part en Confirmation"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Récupéré
-                            </Button>
+                       
                             <button
                               onClick={() => changeStatus(o.id, "ANNULE")}
                               disabled={busy === o.id}
