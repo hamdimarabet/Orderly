@@ -340,6 +340,11 @@ function CallModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const addr = (order.shippingAddress ?? {}) as any;
+  const [name, setName] = useState(order.customerName ?? "");
+  const [city, setCity] = useState(addr.city ?? "");
+  const [address, setAddress] = useState(addr.address1 ?? "");
+
   const { products: storeProducts, loading: loadingProducts } = useStoreProducts(order.storeId);
   const [lines, setLines] = useState<Line[]>(
     (order.lineItems ?? []).map((li: any) => ({
@@ -391,7 +396,9 @@ function CallModal({
           ...(confirmed && {
             orderUpdates: {
               tags: Array.from(new Set([...((order as any).tags ?? []), "Panier abandonné"])),
+              customerName: name.trim(),
               customerPhone: phone.trim(),
+              shippingAddress: { ...addr, city: city.trim(), address1: address.trim() },
               // Ce que le client a dicte. Les prix, offres et livraison
               // sont recalcules par la page Confirmation.
               lineItems: lines,
@@ -526,7 +533,7 @@ function CallModal({
             <div className="space-y-2 rounded-lg border border-status-delivered/40 bg-status-delivered-bg/40 p-3">
               <div className="flex items-center justify-between">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-status-delivered">
-                  Ce que le client commande
+                  Ce que le client a dicté
                 </p>
                 <button
                   onClick={() =>
@@ -569,6 +576,21 @@ function CallModal({
                   </button>
                 </div>
               ))}
+
+              <div className="space-y-2 border-t border-border pt-2">
+                <div>
+                  <label className="mb-1 block text-[11px] text-muted">Nom du client</label>
+                  <Input value={name} onChange={(e) => setName(e.target.value)} className="h-9 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-muted">Ville</label>
+                  <Input value={city} onChange={(e) => setCity(e.target.value)} className="h-9 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-muted">Adresse</label>
+                  <Input value={address} onChange={(e) => setAddress(e.target.value)} className="h-9 text-sm" />
+                </div>
+              </div>
 
               <p className="text-[11px] text-muted">
                 Les prix, offres et frais de livraison sont calculés en Confirmation.
