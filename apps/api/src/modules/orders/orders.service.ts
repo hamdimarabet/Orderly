@@ -1252,6 +1252,7 @@ export class OrdersService {
               ? new Date(data.scheduledDeliveryDate)
               : null,
           }),
+          ...(u.tags !== undefined && { tags: u.tags }),
           ...(u.customerName !== undefined && { customerName: u.customerName }),
           ...(u.customerPhone !== undefined && { customerPhone: u.customerPhone }),
           ...(u.customerPhone2 !== undefined && { customerPhone2: u.customerPhone2 }),

@@ -17,6 +17,7 @@ import {
 import {
   Search, ChevronLeft, ChevronRight, Phone, ShoppingCart,
   Archive, CheckCircle2, XCircle, MapPin, Package,
+  PhoneOff, Clock, Ban,
 } from "lucide-react";
 import { Order } from "@/types/order";
 
@@ -54,6 +55,7 @@ function AbandonsContent() {
   const [serverTotal, setServerTotal] = useState(0);
   const [period, setPeriod] = useState<Period>(getPeriodRange("7d"));
   const [busy, setBusy] = useState<string | null>(null);
+  const [callOrder, setCallOrder] = useState<Order | null>(null);
 
   const accessibleStores = stores.filter((s) => canAccessStore(s.id));
 
@@ -190,12 +192,12 @@ function AbandonsContent() {
                         </p>
                       )}
                       <div className="mt-3 flex gap-2">
-                        <a
-                          href={`tel:${o.customerPhone ?? ""}`}
+                      <button
+                          onClick={() => setCallOrder(o)}
                           className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-primary text-xs font-semibold text-white"
                         >
                           <Phone className="h-3.5 w-3.5" /> Appeler
-                        </a>
+                        </button>
                         <button
                           onClick={() => changeStatus(o.id, "NOUVEAU")}
                           disabled={busy === o.id}
@@ -252,12 +254,10 @@ function AbandonsContent() {
                         <td className="px-4 py-3 text-xs text-muted">{(o as any).storeName ?? "—"}</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1.5">
-                            <a href={`tel:${o.customerPhone ?? ""}`}>
-                              <Button size="sm">
-                                <Phone className="h-3.5 w-3.5" />
-                                Appeler
-                              </Button>
-                            </a>
+                          <Button size="sm" onClick={() => setCallOrder(o)}>
+                              <Phone className="h-3.5 w-3.5" />
+                              Appeler
+                            </Button>
                             <Button
                               size="sm"
                               variant="secondary"
@@ -306,12 +306,320 @@ function AbandonsContent() {
               <ChevronRight className="h-3.5 w-3.5" />
             </Button>
           </div>
-        </footer>
+          </footer>
+      </div>
+
+      {callOrder && (
+        <CallModal
+          order={callOrder}
+          onClose={() => setCallOrder(null)}
+          onDone={() => fetchOrders(true)}
+        />
+      )}
+    </div>
+  );
+}
+const CALL_RESULTS = [
+  { key: "ANSWERED_CONFIRMED", label: "Confirmé",       hint: "Le client veut sa commande", icon: CheckCircle2, tone: "text-status-delivered border-status-delivered" },
+  { key: "ANSWERED_REFUSED",   label: "Refusé",         hint: "Le client ne veut plus",     icon: XCircle,      tone: "text-status-cancelled border-status-cancelled" },
+  { key: "NO_ANSWER",          label: "Pas de réponse", hint: "Personne n'a décroché",      icon: PhoneOff,     tone: "text-muted border-border" },
+  { key: "BUSY",               label: "Occupé",         hint: "Ligne occupée",              icon: Clock,        tone: "text-amber-600 border-amber-300" },
+  { key: "WRONG_NUMBER",       label: "Mauvais numéro", hint: "Numéro incorrect",           icon: Ban,          tone: "text-muted border-border" },
+] as const;
+
+const DELIVERY_COMPANIES = ["Cosmos", "Aramex", "Tunisie Express", "Autre"];
+
+function CallModal({
+  order,
+  onClose,
+  onDone,
+}: {
+  order: Order;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const attempts: any[] = ((order as any).callAttempts ?? []) as any[];
+  const addr = (order.shippingAddress ?? {}) as any;
+  const phones = [order.customerPhone, (order as any).customerPhone2].filter(Boolean) as string[];
+
+  const [phone, setPhone] = useState(phones[0] ?? "");
+  const [result, setResult] = useState<string>("");
+  const [note, setNote] = useState("");
+  const [reason, setReason] = useState("");
+
+  const [name, setName] = useState(order.customerName ?? "");
+  const [city, setCity] = useState(addr.city ?? "");
+  const [address, setAddress] = useState(addr.address1 ?? "");
+  const [total, setTotal] = useState(String(Number(order.total ?? 0)));
+  const [company, setCompany] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const confirmed = result === "ANSWERED_CONFIRMED";
+  const missing = confirmed && (!company || !city.trim() || !address.trim());
+
+  async function save() {
+    if (!result || missing) return;
+    setSaving(true);
+    setError("");
+    try {
+      const attempt = {
+        id: Date.now().toString(),
+        date: new Date().toISOString(),
+        phone,
+        result,
+        note: note.trim() || null,
+        reason: reason.trim() || null,
+        reasonNote: null,
+      };
+
+      // Confirmé : tout est saisi ici, la commande part directement en Préparation.
+      // Sinon elle reste un panier abandonné, avec la tentative gardée.
+      const status = confirmed ? "A_PREPARER" : "PANIER_ABANDONNE";
+
+      const res = await fetch(`${API}/orders/${order.id}/log-call`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${getToken()}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          callAttempts: [...attempts, attempt],
+          status,
+          reason: reason.trim() || undefined,
+          note: note.trim() || undefined,
+          ...(confirmed && {
+            deliveryCompany: company,
+            orderUpdates: {
+              tags: Array.from(new Set([...((order as any).tags ?? []), "Panier abandonné"])),
+              customerName: name.trim(),
+              customerPhone: phone.trim(),
+              shippingAddress: { ...addr, city: city.trim(), address1: address.trim() },
+              total: Number(total) || Number(order.total),
+            },
+          }),
+        }),
+      });
+
+      if (!res.ok) {
+        setError(`Erreur ${res.status} — ${(await res.text()).slice(0, 160)}`);
+        return;
+      }
+      onDone();
+      onClose();
+    } catch (e: any) {
+      setError(e?.message ?? "Connexion impossible");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center md:p-4">
+      <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-surface md:rounded-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold" dir="auto">
+              {order.customerName ?? "Client"}
+            </p>
+            <p className="text-xs text-muted">
+              {order.orderNumber} · {Number(order.total).toFixed(3)} {order.currency}
+            </p>
+          </div>
+          <button onClick={onClose} className="rounded-md p-1 text-muted hover:bg-surface-sunken">
+            <XCircle className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {attempts.length > 0 && (
+            <div>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                Appels précédents ({attempts.length})
+              </p>
+              <div className="space-y-1.5">
+                {attempts.map((a, i) => {
+                  const meta = CALL_RESULTS.find((r) => r.key === a.result);
+                  return (
+                    <div key={a.id ?? i} className="rounded-lg bg-surface-sunken px-3 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium">Tentative {i + 1} — {a.phone}</span>
+                        <span className="text-xs font-medium text-muted">{meta?.label ?? a.result}</span>
+                      </div>
+                      {a.reason && (
+                        <p className="text-[11px] font-medium text-status-cancelled">Raison : {a.reason}</p>
+                      )}
+                      <p className="text-[11px] text-muted">
+                        {new Date(a.date).toLocaleString("fr-FR")}
+                        {a.note ? ` — ${a.note}` : ""}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+              Numéro appelé
+            </p>
+            {phones.length > 1 && (
+              <div className="mb-1.5 flex gap-1.5">
+                {phones.map((p, i) => (
+                  <button
+                    key={p}
+                    onClick={() => setPhone(p)}
+                    className={cn(
+                      "rounded-md px-2 py-1 text-[11px] font-medium",
+                      phone === p ? "bg-primary text-white" : "bg-surface-sunken text-muted",
+                    )}
+                  >
+                    Tel {i + 1}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <Input value={phone} onChange={(e) => setPhone(e.target.value)} className="h-9 font-mono text-sm" />
+              <a
+                href={`tel:${phone}`}
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-white"
+              >
+                <Phone className="h-3.5 w-3.5" /> Appeler
+              </a>
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Résultat</p>
+            <div className="space-y-1.5">
+              {CALL_RESULTS.map((r) => {
+                const Icon = r.icon;
+                const on = result === r.key;
+                return (
+                  <button
+                    key={r.key}
+                    onClick={() => setResult(r.key)}
+                    className={cn(
+                      "flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left",
+                      on ? r.tone : "border-border text-muted hover:bg-surface-sunken",
+                    )}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold">{r.label}</span>
+                      <span className="block text-[11px] text-muted">{r.hint}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {confirmed && (
+            <div className="space-y-2.5 rounded-lg border border-status-delivered/40 bg-status-delivered-bg/40 p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-status-delivered">
+                Informations de livraison
+              </p>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-muted">Nom du client</label>
+                <Input value={name} onChange={(e) => setName(e.target.value)} className="h-9 text-sm" />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] text-muted">Ville</label>
+                  <Input value={city} onChange={(e) => setCity(e.target.value)} className="h-9 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-muted">Total</label>
+                  <Input
+                    value={total}
+                    onChange={(e) => setTotal(e.target.value)}
+                    inputMode="decimal"
+                    className="h-9 font-mono text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-muted">Adresse</label>
+                <Input value={address} onChange={(e) => setAddress(e.target.value)} className="h-9 text-sm" />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-muted">Société de livraison</label>
+                <select
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value)}
+                  className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm focus-visible:outline-none"
+                >
+                  <option value="">Choisir…</option>
+                  {DELIVERY_COMPANIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              {missing && (
+                <p className="text-[11px] text-status-cancelled">
+                  Ville, adresse et société de livraison sont nécessaires pour créer le colis.
+                </p>
+              )}
+            </div>
+          )}
+
+          {result === "ANSWERED_REFUSED" && (
+            <div>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                Raison du refus
+              </p>
+              <Input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Prix trop élevé, délai trop long..."
+                className="h-9 text-sm"
+              />
+            </div>
+          )}
+
+          <div>
+            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+              Note d'appel
+            </p>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={2}
+              placeholder="Rappeler demain matin..."
+              className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm focus-visible:outline-none"
+            />
+          </div>
+
+          {confirmed && !missing && (
+            <p className="rounded-lg bg-status-delivered-bg px-3 py-2 text-xs text-status-delivered">
+              La commande part directement en Préparation. Aucun rappel, aucune ressaisie.
+            </p>
+          )}
+        </div>
+
+        {error && <p className="px-5 pb-1 text-xs text-status-cancelled">{error}</p>}
+
+        <div className="flex gap-2 border-t border-border px-5 py-4">
+          <Button variant="secondary" className="flex-1" onClick={onClose}>
+            Fermer
+          </Button>
+          <Button className="flex-1" disabled={!result || missing || saving} onClick={save}>
+            {saving ? "Enregistrement..." : confirmed ? "Confirmer la commande" : "Enregistrer la tentative"}
+          </Button>
+        </div>
       </div>
     </div>
   );
 }
-
 export default function AbandonsPage() {
   return (
     <RouteGuard>
