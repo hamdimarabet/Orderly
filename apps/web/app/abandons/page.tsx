@@ -306,11 +306,11 @@ function AbandonsContent() {
   );
 }
 const CALL_RESULTS = [
-  { key: "ANSWERED_CONFIRMED", label: "Confirmé",       hint: "Le client veut sa commande", icon: CheckCircle2, tone: "text-status-delivered border-status-delivered" },
-  { key: "ANSWERED_REFUSED",   label: "Refusé",         hint: "Le client ne veut plus",     icon: XCircle,      tone: "text-status-cancelled border-status-cancelled" },
-  { key: "NO_ANSWER",          label: "Pas de réponse", hint: "Personne n'a décroché",      icon: PhoneOff,     tone: "text-muted border-border" },
-  { key: "BUSY",               label: "Occupé",         hint: "Ligne occupée",              icon: Clock,        tone: "text-amber-600 border-amber-300" },
-  { key: "WRONG_NUMBER",       label: "Mauvais numéro", hint: "Numéro incorrect",           icon: Ban,          tone: "text-muted border-border" },
+  { key: "ANSWERED_CONFIRMED", label: "Confirmé",       hint: "Le client veut sa commande", icon: CheckCircle2, tone: "text-status-delivered border-status-delivered bg-status-delivered-bg/50" },
+  { key: "ANSWERED_REFUSED",   label: "Refusé",         hint: "Le client ne veut plus",     icon: XCircle,      tone: "text-status-cancelled border-status-cancelled bg-status-cancelled-bg/50" },
+  { key: "NO_ANSWER",          label: "Pas de réponse", hint: "Personne n'a décroché",      icon: PhoneOff,     tone: "text-foreground border-border bg-surface-sunken" },
+  { key: "BUSY",               label: "Occupé",         hint: "Ligne occupée",              icon: Clock,        tone: "text-amber-700 border-amber-300 bg-amber-50" },
+  { key: "WRONG_NUMBER",       label: "Mauvais numéro", hint: "Numéro incorrect",           icon: Ban,          tone: "text-foreground border-border bg-surface-sunken" },
 ] as const;
 
 type Line = {
@@ -331,16 +331,10 @@ function CallModal({
   onDone: () => void;
 }) {
   const attempts: any[] = ((order as any).callAttempts ?? []) as any[];
+  const addr = (order.shippingAddress ?? {}) as any;
   const phones = [order.customerPhone, (order as any).customerPhone2].filter(Boolean) as string[];
 
   const [phone, setPhone] = useState(phones[0] ?? "");
-  const [result, setResult] = useState<string>("");
-  const [note, setNote] = useState("");
-  const [reason, setReason] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const addr = (order.shippingAddress ?? {}) as any;
   const [name, setName] = useState(order.customerName ?? "");
   const [city, setCity] = useState(addr.city ?? "");
   const [address, setAddress] = useState(addr.address1 ?? "");
@@ -355,6 +349,12 @@ function CallModal({
       productId: li.productId ?? null,
     })),
   );
+
+  const [result, setResult] = useState<string>("");
+  const [note, setNote] = useState("");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   const confirmed = result === "ANSWERED_CONFIRMED";
 
@@ -378,8 +378,7 @@ function CallModal({
       };
 
       // Confirmé : la commande part en Confirmation, déjà appelée.
-      // L'agent y finit avec le vrai éditeur (produits, offres, livraison).
-      // Tout le reste : elle reste un panier abandonné.
+      // L'agent y finit les prix, les offres et le transporteur.
       const status = confirmed ? "CONFIRMATION_EN_COURS" : "PANIER_ABANDONNE";
 
       const res = await fetch(`${API}/orders/${order.id}/log-call`, {
@@ -399,8 +398,6 @@ function CallModal({
               customerName: name.trim(),
               customerPhone: phone.trim(),
               shippingAddress: { ...addr, city: city.trim(), address1: address.trim() },
-              // Ce que le client a dicte. Les prix, offres et livraison
-              // sont recalcules par la page Confirmation.
               lineItems: lines,
             },
           }),
@@ -420,16 +417,19 @@ function CallModal({
     }
   }
 
+  const field = "mb-1 block text-[11px] text-muted";
+
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center md:p-4">
-      <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-surface md:rounded-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl bg-surface md:rounded-2xl">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-3.5">
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold" dir="auto">
               {order.customerName ?? "Client"}
             </p>
             <p className="text-xs text-muted">
-              {order.orderNumber} · {Number(order.total).toFixed(3)} {order.currency}
+              {order.orderNumber} · panier de {Number(order.total).toFixed(3)} {order.currency}
+              {attempts.length > 0 && ` · ${attempts.length} tentative${attempts.length > 1 ? "s" : ""}`}
             </p>
           </div>
           <button onClick={onClose} className="rounded-md p-1 text-muted hover:bg-surface-sunken">
@@ -437,18 +437,119 @@ function CallModal({
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {!confirmed && (order.lineItems ?? []).length > 0 && (
-            <div className="rounded-lg bg-surface-sunken px-3 py-2 text-xs text-muted">
-              {(order.lineItems ?? []).map((li: any) => `${li.title} × ${li.quantity}`).join(", ")}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+          {/* Gauche : la commande telle que le client la dicte */}
+          <div className="space-y-4 px-5 py-4 md:w-1/2 md:overflow-y-auto md:border-r md:border-border">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="col-span-2">
+                <label className={field}>Nom du client</label>
+                <Input value={name} onChange={(e) => setName(e.target.value)} className="h-9 text-sm" />
+              </div>
+              <div>
+                <label className={field}>Ville</label>
+                <Input value={city} onChange={(e) => setCity(e.target.value)} className="h-9 text-sm" />
+              </div>
+              <div>
+                <label className={field}>Téléphone</label>
+                <Input value={phone} onChange={(e) => setPhone(e.target.value)} className="h-9 font-mono text-sm" />
+              </div>
+              <div className="col-span-2">
+                <label className={field}>Adresse</label>
+                <Input value={address} onChange={(e) => setAddress(e.target.value)} className="h-9 text-sm" />
+              </div>
             </div>
-          )}
 
-          {attempts.length > 0 && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                  Produits ({storeProducts.length} au catalogue)
+                </p>
+                <button
+                  onClick={() =>
+                    setLines((p) => [...p, { title: "", sku: null, quantity: 1, price: 0, productId: null }])
+                  }
+                  className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  <Plus className="h-3 w-3" /> Ajouter
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {lines.map((l, i) => (
+                  <div key={i} className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <ProductPicker
+                        value={l.title}
+                        productId={l.productId}
+                        products={storeProducts}
+                        loading={loadingProducts}
+                        onSelect={(prod, raw) =>
+                          patchLine(i, prod
+                            ? { title: prod.name, sku: prod.sku, price: prod.price, productId: prod.id }
+                            : { title: raw, sku: null, productId: null })
+                        }
+                        className="w-full"
+                      />
+                    </div>
+                    <Input
+                      value={String(l.quantity)}
+                      onChange={(e) => patchLine(i, { quantity: Math.max(1, Number(e.target.value) || 1) })}
+                      inputMode="numeric"
+                      className="h-9 w-12 text-center text-sm"
+                    />
+                    <button
+                      onClick={() => setLines((p) => p.filter((_, idx) => idx !== i))}
+                      className="rounded-md p-1.5 text-muted hover:bg-status-cancelled-bg hover:text-status-cancelled"
+                      aria-label="Retirer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+                {lines.length === 0 && (
+                  <p className="text-[11px] text-muted">Aucun produit dans ce panier.</p>
+                )}
+              </div>
+
+              <p className="mt-2 text-[11px] text-muted">
+                Prix, offres et frais de livraison sont calculés en Confirmation.
+              </p>
+            </div>
+          </div>
+
+          {/* Droite : l'appel */}
+          <div className="space-y-4 border-t border-border px-5 py-4 md:w-1/2 md:overflow-y-auto md:border-t-0">
             <div>
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                Appels précédents ({attempts.length})
+                Appel de confirmation
               </p>
+              <div className="flex gap-2">
+                {phones.length > 1 && (
+                  <div className="flex gap-1.5">
+                    {phones.map((p, i) => (
+                      <button
+                        key={p}
+                        onClick={() => setPhone(p)}
+                        className={cn(
+                          "rounded-md px-2 text-[11px] font-medium",
+                          phone === p ? "bg-primary text-white" : "bg-surface-sunken text-muted",
+                        )}
+                      >
+                        Tel {i + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <a
+                  href={`tel:${phone}`}
+                  className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-xs font-semibold text-white"
+                >
+                  <Phone className="h-3.5 w-3.5" /> Appeler {phone}
+                </a>
+              </div>
+            </div>
+
+            {attempts.length > 0 && (
               <div className="space-y-1.5">
                 {attempts.map((a, i) => {
                   const meta = CALL_RESULTS.find((r) => r.key === a.result);
@@ -469,178 +570,77 @@ function CallModal({
                   );
                 })}
               </div>
-            </div>
-          )}
+            )}
 
-          <div>
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-              Numéro appelé
-            </p>
-            {phones.length > 1 && (
-              <div className="mb-1.5 flex gap-1.5">
-                {phones.map((p, i) => (
-                  <button
-                    key={p}
-                    onClick={() => setPhone(p)}
-                    className={cn(
-                      "rounded-md px-2 py-1 text-[11px] font-medium",
-                      phone === p ? "bg-primary text-white" : "bg-surface-sunken text-muted",
-                    )}
-                  >
-                    Tel {i + 1}
-                  </button>
-                ))}
+            <div>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Résultat</p>
+              <div className="space-y-1.5">
+                {CALL_RESULTS.map((r) => {
+                  const Icon = r.icon;
+                  const on = result === r.key;
+                  return (
+                    <button
+                      key={r.key}
+                      onClick={() => setResult(r.key)}
+                      className={cn(
+                        "flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                        on ? r.tone : "border-border text-muted hover:bg-surface-sunken",
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold">{r.label}</span>
+                        <span className="block text-[11px] text-muted">{r.hint}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {result === "ANSWERED_REFUSED" && (
+              <div>
+                <label className={field}>Raison du refus</label>
+                <Input
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Prix trop élevé, délai trop long..."
+                  className="h-9 text-sm"
+                />
               </div>
             )}
-            <div className="flex gap-2">
-              <Input value={phone} onChange={(e) => setPhone(e.target.value)} className="h-9 font-mono text-sm" />
-              <a
-                href={`tel:${phone}`}
-                className="flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-white"
-              >
-                <Phone className="h-3.5 w-3.5" /> Appeler
-              </a>
-            </div>
-          </div>
 
-          <div>
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Résultat</p>
-            <div className="space-y-1.5">
-              {CALL_RESULTS.map((r) => {
-                const Icon = r.icon;
-                const on = result === r.key;
-                return (
-                  <button
-                    key={r.key}
-                    onClick={() => setResult(r.key)}
-                    className={cn(
-                      "flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left",
-                      on ? r.tone : "border-border text-muted hover:bg-surface-sunken",
-                    )}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold">{r.label}</span>
-                      <span className="block text-[11px] text-muted">{r.hint}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {confirmed && (
-            <div className="space-y-2 rounded-lg border border-status-delivered/40 bg-status-delivered-bg/40 p-3">
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-status-delivered">
-                  Ce que le client a dicté
-                </p>
-                <button
-                  onClick={() =>
-                    setLines((p) => [...p, { title: "", sku: null, quantity: 1, price: 0, productId: null }])
-                  }
-                  className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                >
-                  <Plus className="h-3 w-3" /> Ajouter
-                </button>
-              </div>
-
-              {lines.map((l, i) => (
-                <div key={i} className="flex items-center gap-1.5">
-                  <div className="min-w-0 flex-1">
-                    <ProductPicker
-                      value={l.title}
-                      productId={l.productId}
-                      products={storeProducts}
-                      loading={loadingProducts}
-                      onSelect={(prod, raw) =>
-                        patchLine(i, prod
-                          ? { title: prod.name, sku: prod.sku, price: prod.price, productId: prod.id }
-                          : { title: raw, sku: null, productId: null })
-                      }
-                      className="w-full"
-                    />
-                  </div>
-                  <Input
-                    value={String(l.quantity)}
-                    onChange={(e) => patchLine(i, { quantity: Math.max(1, Number(e.target.value) || 1) })}
-                    inputMode="numeric"
-                    className="h-9 w-12 text-center text-sm"
-                  />
-                  <button
-                    onClick={() => setLines((p) => p.filter((_, idx) => idx !== i))}
-                    className="rounded-md p-1.5 text-muted hover:bg-status-cancelled-bg hover:text-status-cancelled"
-                    aria-label="Retirer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-
-              <div className="space-y-2 border-t border-border pt-2">
-                <div>
-                  <label className="mb-1 block text-[11px] text-muted">Nom du client</label>
-                  <Input value={name} onChange={(e) => setName(e.target.value)} className="h-9 text-sm" />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] text-muted">Ville</label>
-                  <Input value={city} onChange={(e) => setCity(e.target.value)} className="h-9 text-sm" />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] text-muted">Adresse</label>
-                  <Input value={address} onChange={(e) => setAddress(e.target.value)} className="h-9 text-sm" />
-                </div>
-              </div>
-
-              <p className="text-[11px] text-muted">
-                Les prix, offres et frais de livraison sont calculés en Confirmation.
-              </p>
-            </div>
-          )}
-
-          {result === "ANSWERED_REFUSED" && (
             <div>
-              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                Raison du refus
-              </p>
-              <Input
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Prix trop élevé, délai trop long..."
-                className="h-9 text-sm"
+              <label className={field}>Note d'appel</label>
+              <textarea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                rows={2}
+                placeholder="Rappeler demain matin..."
+                className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm focus-visible:outline-none"
               />
             </div>
-          )}
 
-          <div>
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-              Note d'appel
-            </p>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              rows={2}
-              placeholder="Rappeler demain matin..."
-              className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm focus-visible:outline-none"
-            />
+            {confirmed && (
+              <p className="rounded-lg bg-status-delivered-bg px-3 py-2 text-xs text-status-delivered">
+                La commande part en Confirmation, déjà appelée, avec ce que vous avez saisi à gauche.
+              </p>
+            )}
           </div>
-
-          {confirmed && (
-            <p className="rounded-lg bg-status-delivered-bg px-3 py-2 text-xs text-status-delivered">
-              La commande part en Confirmation, déjà appelée. L'agent y finit les produits,
-              les prix et la livraison — le client ne sera pas rappelé.
-            </p>
-          )}
         </div>
 
-        {error && <p className="px-5 pb-1 text-xs text-status-cancelled">{error}</p>}
+        {error && <p className="shrink-0 px-5 pb-1 text-xs text-status-cancelled">{error}</p>}
 
-        <div className="flex gap-2 border-t border-border px-5 py-4">
-          <Button variant="secondary" className="flex-1" onClick={onClose}>
+        <div className="flex shrink-0 gap-2 border-t border-border px-5 py-3.5">
+          <Button variant="secondary" className="md:w-32" onClick={onClose}>
             Fermer
           </Button>
           <Button className="flex-1" disabled={!result || saving} onClick={save}>
-            {saving ? "Enregistrement..." : "Enregistrer la tentative"}
+            {saving
+              ? "Enregistrement..."
+              : confirmed
+              ? "Confirmer et envoyer en Confirmation"
+              : "Enregistrer la tentative"}
           </Button>
         </div>
       </div>
